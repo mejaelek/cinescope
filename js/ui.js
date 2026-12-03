@@ -193,6 +193,7 @@ export function attachCardEvents(container) {
       wlBtn.textContent = added ? '♥' : '♡';
       wlBtn.classList.toggle('saved', added);
       wlBtn.setAttribute('aria-pressed', added);
+            wlBtn.setAttribute('aria-label', added ? 'Remove from watchlist' : 'Add to watchlist');
       showToast(added ? `"${movie.title}" added to watchlist ♥` : `Removed from watchlist`, added ? 'success' : 'info');
       return;
     }
