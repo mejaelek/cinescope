@@ -31,6 +31,7 @@ export function showToast(message, type = 'info') {
 }
 
 // ── Modal ────────────────────────────────────────────────────
+let lastFocusedElement = null;
 const modalOverlay = () => document.getElementById('modal-overlay');
 const modalContent = () => document.getElementById('modal-content');
 
@@ -38,8 +39,14 @@ export function openModal(html) {
   const overlay = modalOverlay();
   const content = modalContent();
   if (!overlay || !content) return;
-  content.innerHTML = html;
+    content.innerHTML = html;
+  // Remember what had focus so we can return to it when the modal closes
+  if (overlay.hasAttribute('hidden')) lastFocusedElement = document.activeElement;
   overlay.removeAttribute('hidden');
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'modal-title');
+  document.getElementById('modal-close')?.focus();
   document.body.style.overflow = 'hidden';
 
   // Close on overlay click
@@ -54,6 +61,8 @@ export function closeModal() {
   overlay.setAttribute('hidden', '');
   document.body.style.overflow = '';
   overlay.removeEventListener('click', handleOverlayClick);
+    lastFocusedElement?.focus();
+  lastFocusedElement = null;
 
   // Clean ?movie= parameter from URL if present
   if (window.location.search.includes('movie=')) {
