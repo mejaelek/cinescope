@@ -115,14 +115,6 @@ async function doSearch(query) {
 
         renderCards(searchGrid, results, false);
 
-        // Attach card click events (card opens modal)
-        searchGrid.addEventListener('click', (e) => {
-            const card = e.target.closest('.movie-card');
-            if (card && !e.target.closest('.card-watchlist-btn')) {
-                openMovieModal(Number(card.dataset.id));
-            }
-        });
-
     } catch (err) {
         searchGrid.innerHTML = `<p style="color:var(--clr-muted);grid-column:1/-1;padding:32px 0">
       Search failed. Please check your API keys.<br/><small>${err.message}</small>
