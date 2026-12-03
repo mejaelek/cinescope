@@ -157,7 +157,7 @@ searchInput?.addEventListener('input', () => {
 
 // Focus: expand input
 searchInput?.addEventListener('focus', () => {
-    searchInput.style.boxShadow = '0 0 0 3px rgba(0,133,119,0.15)';
+    searchInput.style.boxShadow = '0 0 0 3px rgba(21,157,255,0.15)';
 });
 searchInput?.addEventListener('blur', () => {
     searchInput.style.boxShadow = '';
