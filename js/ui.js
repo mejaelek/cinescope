@@ -175,11 +175,38 @@ export function buildCard(movie) {
  * @param {boolean} append - if true, appends; otherwise replaces
  */
 export function renderCards(container, movies, append = false) {
-  if (!append) container.innerHTML = '';
+  if (!append) {
+    container.querySelectorAll('.movie-card[data-motion-observed]').forEach((card) => {
+      movieCardObserver?.unobserve(card);
+    });
+    container.innerHTML = '';
+  }
   movies.forEach((movie) => {
     container.insertAdjacentHTML('beforeend', buildCard(movie));
   });
+  observeMovieCards(container);
   attachCardEvents(container);
+}
+
+let movieCardObserver = null;
+
+function observeMovieCards(container) {
+  if (typeof IntersectionObserver === 'undefined') return;
+
+  if (!movieCardObserver) {
+    movieCardObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        entry.target.classList.toggle('is-in-view', entry.isIntersecting);
+        if (entry.isIntersecting) entry.target.classList.remove('reveal-pending');
+      });
+    }, { threshold: 0.18, rootMargin: '0px 0px -8% 0px' });
+  }
+
+  container.querySelectorAll('.movie-card:not([data-motion-observed])').forEach((card) => {
+    card.dataset.motionObserved = 'true';
+    card.classList.add('reveal-pending');
+    movieCardObserver.observe(card);
+  });
 }
 
 /**
