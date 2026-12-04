@@ -20,17 +20,21 @@ CineScope was built to deepen our skills in developing and debugging HTML, CSS, 
 
 ### Pages
 
-| Page             | What it does                                                                                        |
-| ---------------- | --------------------------------------------------------------------------------------------------- |
-| `index.html`     | Home / Discover: hero banner, trending films, genre filter, sort, film strip, load more, film facts |
-| `watchlist.html` | Personal watchlist: saved films, statistics, sorting, remove and clear controls, recommendations, sharing |
-| `search.html`    | Search: live debounced search, recent searches, full results grid                                   |
+| Page             | What it does                                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `index.html`     | Home / Discover: hero banner, personalized recommendations, trending films, Movie Night Picker roulette, genre filter, sort, film strip, load more, film facts |
+| `watchlist.html` | Personal watchlist: saved films, statistics, Movie Night Picker roulette, sorting, remove and clear controls, sharing |
+| `search.html`    | Search: live debounced search, recent searches, full results grid                                                          |
 
 ### Highlights
 
 - **Two APIs working together:** TMDB for film data and OMDb for supplemental Rotten Tomatoes, Metacritic and IMDb ratings
 - **Parallel data fetching** with `async/await` and `Promise.all()`
-- **Film detail modal** showing cast, trailers, genres and merged ratings
+- **Two-layer API TTL cache:** in-memory `Map` + `sessionStorage` caching with in-flight request deduplication for movie details, watch providers and OMDb ratings so reopening modals feels instant and reduces API calls
+- **Film detail modal** showing cast, genres, merged ratings, streaming availability and embedded trailers
+- **Where to Watch (Streaming Providers):** region-aware streaming, rent and buy badges with a country selector powered by TMDB Watch Providers / JustWatch
+- **In-modal YouTube trailer & language switcher:** responsive 16:9 embedded YouTube player with clean audio teardown on close, a direct YouTube fallback link, and a language selector supporting English, Latin American Spanish (`Español (Latino)`), Spain Spanish (`Español (España)`), Portuguese, French, German and more when available
+- **Movie Night Picker (Roulette Mode):** animated card-hopping film selector on the Home and Watchlist pages with optional genre and minimum-rating filters
 - **Genre filtering and sorting** by popularity, rating, title and release date
 - **Live search** with a 500 ms debounce, plus clickable recent-search chips
 - **Persistent watchlist and preferences** using LocalStorage
@@ -46,7 +50,7 @@ CineScope was built to deepen our skills in developing and debugging HTML, CSS, 
 | Team member | Contributions |
 | ----------- | ------------- |
 | Kamohelo G. Mejaele | Original application (home, search, watchlist, film detail modal), code structure and documentation, search filters and sorting, watchlist enhancements, accessibility and responsive polish |
-| Fernando Caballero | Watchlist-based recommendations, WhatsApp share, Google Drive integration, Netlify test deployment, Where to Watch and Movie Night Picker (planned) |
+| Fernando Caballero | Watchlist-based recommendations, Where to Watch streaming badges, Movie Night Picker (Roulette Mode), in-modal YouTube trailer toggle with multi-language/Latin Spanish switcher, two-layer API TTL cache, WhatsApp share, Google Drive integration, Netlify test deployment |
 | Kyle Bowser | Playwright automated testing framework and tests |
 | Pius Mukisa | Team contributions, including the Team Favorite Quotes section |
 
@@ -54,8 +58,8 @@ CineScope was built to deepen our skills in developing and debugging HTML, CSS, 
 
 - HTML5, CSS3 (Grid, custom properties, keyframe animations, transitions)
 - JavaScript (ES Modules, Fetch API, async/await, array methods, event delegation, IntersectionObserver)
-- LocalStorage (serialised JSON)
-- TMDB API and OMDb API
+- LocalStorage & SessionStorage (serialised JSON preferences, watchlist, and TTL API response cache)
+- TMDB API, OMDb API, and YouTube embedded `<iframe>` player
 - Google Identity (sign-in) and Google Drive integration
 - WhatsApp sharing
 - Playwright (automated tests)
@@ -68,7 +72,9 @@ CineScope was built to deepen our skills in developing and debugging HTML, CSS, 
 
 - `/trending/movie/week`
 - `/movie/now_playing`
-- `/movie/{id}?append_to_response=credits,videos`
+- `/movie/{id}?append_to_response=credits,videos,keywords,similar` (with `include_video_language` for multi-language trailers)
+- `/movie/{id}/recommendations`
+- `/movie/{id}/watch/providers`
 - `/discover/movie?with_genres`
 - `/search/movie`
 
@@ -87,16 +93,19 @@ cinescope/
 ├── search.html
 ├── netlify.toml          # Netlify test deployment configuration
 ├── server.js             # local server (Node) that sends the Cross-Origin-Opener-Policy header
-├── server.py             # local server (Python) that sends the same header
+├── server.py             # threaded local server (Python) that sends the same header
 ├── .vscode/              # Live Server header settings for local development
 ├── css/
 │   ├── main.css          # layout, components, typography, responsive breakpoints
 │   └── animations.css    # keyframes, stagger delays, reduced-motion override
 └── js/
-    ├── config.js         # API keys, endpoints, storage key names, genre map, film facts
-    ├── api.js            # all TMDB and OMDb fetch calls
-    ├── storage.js        # watchlist CRUD, recent searches, preferences
-    ├── ui.js             # card builder, modal, toasts, scroll reveal
+    ├── config.js         # API keys, endpoints, storage/cache constants, genre map, film facts
+    ├── api.js            # TMDB and OMDb fetch calls + two-layer TTL cache
+    ├── storage.js        # watchlist CRUD, recent searches, preferences, region persistence
+    ├── ui.js             # card builder, detail modal, watch providers, trailer player, toasts, scroll reveal
+    ├── recommendations.js # watchlist-based personalized recommendation engine
+    ├── roulette.js       # Movie Night Picker filter dialog and spin animation
+    ├── googleDrive.js    # Google Identity OAuth & Google Drive appDataFolder sync
     ├── main.js           # home page logic
     ├── watchlist.js      # watchlist page logic
     └── search.js         # search page logic
@@ -156,8 +165,6 @@ cinescope/
 
 ## Future Work
 
-- Where to Watch: streaming and rental availability for the user's region, with a manual region selector (in planning)
-- Movie Night Picker: an animated random pick from a chosen genre or duration (in planning)
 - Filtering by year, rating range and language, with more sort options (in progress)
 - Watchlist enhancements: watched toggle, sort and filter by status, remove-all with undo (in progress)
 - Accessibility and responsive polish checked with Lighthouse
@@ -174,7 +181,9 @@ Our team works on CineScope through GitHub pull requests:
 3. Open a pull request and ask a teammate to review it.
 4. Merge into `main` once it is reviewed and the checks pass.
 
-Please pull the latest `main` before you start, so your work builds on your teammates' changes.## Acknowledgements
+Please pull the latest `main` before you start, so your work builds on your teammates' changes.
+
+## Acknowledgements
 
 Film data provided by [TMDB](https://www.themoviedb.org/) and [OMDb](https://www.omdbapi.com/). This product uses the TMDB API but is not endorsed or certified by TMDB.
 

@@ -36,6 +36,11 @@ export const CONFIG = {
     MAX_RECENT_SEARCHES: 6,
     MOVIES_PER_PAGE: 18,
     TOAST_DURATION: 3000,  // ms
+
+    // ── API TTL Cache ─────────────────────────────────────────
+    DETAILS_CACHE_TTL: 15 * 60 * 1000,    // 15 minutes
+    PROVIDERS_CACHE_TTL: 30 * 60 * 1000,  // 30 minutes
+    CACHE_PREFIX: 'cinescope_cache_',
 };
 
 // TMDB Genre ID → Name mapping

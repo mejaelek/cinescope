@@ -19,6 +19,122 @@ async function fetchJSON(url) {
     return response.json();
 }
 
+// ── Two-Layer TTL Cache (L1 Memory + L2 sessionStorage) ──────
+const memoryCache = new Map();
+const inFlightRequests = new Map();
+
+/**
+ * Read a non-expired cached value from L1 memory or L2 sessionStorage.
+ * @param {string} cacheKey
+ * @returns {*|null}
+ */
+function getCachedEntry(cacheKey) {
+    const now = Date.now();
+
+    const memEntry = memoryCache.get(cacheKey);
+    if (memEntry) {
+        if (memEntry.expiresAt > now) return memEntry.data;
+        memoryCache.delete(cacheKey);
+    }
+
+    if (typeof sessionStorage === 'undefined') return null;
+
+    try {
+        const raw = sessionStorage.getItem(`${CONFIG.CACHE_PREFIX}${cacheKey}`);
+        if (!raw) return null;
+
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.expiresAt > now) {
+            memoryCache.set(cacheKey, parsed); // Promote L2 hit to L1
+            return parsed.data;
+        }
+        sessionStorage.removeItem(`${CONFIG.CACHE_PREFIX}${cacheKey}`);
+    } catch {
+        // Ignore storage or JSON errors
+    }
+
+    return null;
+}
+
+/**
+ * Store a non-null API response in L1 memory and L2 sessionStorage with a TTL.
+ * @param {string} cacheKey
+ * @param {*} data
+ * @param {number} ttlMs
+ */
+function setCachedEntry(cacheKey, data, ttlMs) {
+    if (data == null) return;
+
+    const entry = { data, expiresAt: Date.now() + ttlMs };
+    memoryCache.set(cacheKey, entry);
+
+    if (typeof sessionStorage === 'undefined') return;
+
+    const storageKey = `${CONFIG.CACHE_PREFIX}${cacheKey}`;
+    try {
+        sessionStorage.setItem(storageKey, JSON.stringify(entry));
+    } catch {
+        // Evict stale/old CineScope cache entries if quota is full, then retry once
+        try {
+            clearApiCache(false);
+            sessionStorage.setItem(storageKey, JSON.stringify(entry));
+        } catch {
+            // Fall back silently to L1-only caching
+        }
+    }
+}
+
+/**
+ * Fetch via cache with in-flight request deduplication.
+ * @param {string} cacheKey
+ * @param {number} ttlMs
+ * @param {Function} fetcher
+ */
+async function fetchWithCache(cacheKey, ttlMs, fetcher) {
+    const cached = getCachedEntry(cacheKey);
+    if (cached !== null) return cached;
+
+    if (inFlightRequests.has(cacheKey)) {
+        return inFlightRequests.get(cacheKey);
+    }
+
+    const promise = (async () => {
+        try {
+            const data = await fetcher();
+            setCachedEntry(cacheKey, data, ttlMs);
+            return data;
+        } finally {
+            inFlightRequests.delete(cacheKey);
+        }
+    })();
+
+    inFlightRequests.set(cacheKey, promise);
+    return promise;
+}
+
+/**
+ * Clear cached API responses from memory and/or sessionStorage.
+ * @param {boolean} [clearMemory=true]
+ */
+export function clearApiCache(clearMemory = true) {
+    if (clearMemory) memoryCache.clear();
+    if (typeof sessionStorage === 'undefined') return;
+
+    try {
+        const keys = typeof sessionStorage.key === 'function'
+            ? Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i))
+            : Object.keys(sessionStorage);
+
+        keys.forEach((k) => {
+            if (k && k.startsWith(CONFIG.CACHE_PREFIX)) {
+                sessionStorage.removeItem(k);
+            }
+        });
+    } catch {
+        // Ignore storage errors
+    }
+}
+
 // ── TMDB Helper ──────────────────────────────────────────────
 const tmdb = (path, params = {}) => {
     const url = new URL(`${CONFIG.TMDB_BASE}${path}`);
@@ -73,10 +189,13 @@ export async function getNowPlaying(page = 1) {
  * Appends credits, videos, and keywords as sub-requests.
  */
 export async function getMovieDetails(movieId) {
-    return fetchJSON(
-        tmdb(`/movie/${movieId}`, {
-            append_to_response: 'credits,videos,keywords,similar',
-        })
+    return fetchWithCache(`movie_${movieId}`, CONFIG.DETAILS_CACHE_TTL, () =>
+        fetchJSON(
+            tmdb(`/movie/${movieId}`, {
+                append_to_response: 'credits,videos,keywords,similar',
+                include_video_language: 'en,es-MX,es-ES,es,pt-BR,pt,fr,de,it,ja,ko,hi,zh,null',
+            })
+        )
     );
 }
 
@@ -124,7 +243,9 @@ export async function getMovieRecommendations(movieId, page = 1) {
  * @param {number} movieId - TMDB Movie ID
  */
 export async function getWatchProviders(movieId) {
-    return fetchJSON(tmdb(`/movie/${movieId}/watch/providers`));
+    return fetchWithCache(`providers_${movieId}`, CONFIG.PROVIDERS_CACHE_TTL, () =>
+        fetchJSON(tmdb(`/movie/${movieId}/watch/providers`))
+    );
 }
 
 // ── OMDb API Methods ─────────────────────────────────────────
@@ -135,15 +256,17 @@ export async function getWatchProviders(movieId) {
  * @param {string} imdbId - e.g. "tt0114709"
  */
 export async function getOmdbRatings(imdbId) {
-    const url = `${CONFIG.OMDB_BASE}/?i=${imdbId}&apikey=${CONFIG.OMDB_KEY}`;
-    try {
-        const data = await fetchJSON(url);
-        if (data.Response === 'False') return null;
-        return data;
-    } catch {
-        // OMDb is supplemental; silently fail if unavailable
-        return null;
-    }
+    return fetchWithCache(`omdb_${imdbId}`, CONFIG.PROVIDERS_CACHE_TTL, async () => {
+        const url = `${CONFIG.OMDB_BASE}/?i=${imdbId}&apikey=${CONFIG.OMDB_KEY}`;
+        try {
+            const data = await fetchJSON(url);
+            if (data.Response === 'False') return null;
+            return data;
+        } catch {
+            // OMDb is supplemental; silently fail if unavailable (returning null skips caching)
+            return null;
+        }
+    });
 }
 
 /**

@@ -58,6 +58,14 @@ export function openModal(html) {
 export function closeModal() {
   const overlay = modalOverlay();
   if (!overlay) return;
+
+  // Stop any active embedded YouTube trailer to prevent background audio leaks
+  const content = modalContent();
+  if (content) {
+    const iframe = content.querySelector('.trailer-iframe-container iframe');
+    if (iframe) iframe.src = '';
+  }
+
   overlay.setAttribute('hidden', '');
   document.body.style.overflow = '';
   overlay.removeEventListener('click', handleOverlayClick);
@@ -356,32 +364,131 @@ function buildWatchProvidersHtml(providersData, activeRegion) {
   `;
 }
 
+const TRAILER_LANG_LABELS = {
+  en: '🇺🇸 English',
+  'es-latam': '🌎 Español (Latino)',
+  'es-es': '🇪🇸 Español (España)',
+  pt: '🇵🇹 Português',
+  fr: '🇫🇷 Français',
+  de: '🇩🇪 Deutsch',
+  it: '🇮🇹 Italiano',
+  ja: '🇯🇵 日本語',
+  ko: '🇰🇷 한국어',
+  hi: '🇮🇳 हिन्दी',
+  zh: '🇨🇳 中文',
+};
+
+const LATAM_COUNTRIES = new Set(['MX', 'AR', 'CO', 'CL', 'PE', 'UY', 'VE', 'EC', '419', 'US']);
+
+/**
+ * Score a TMDB video entry so official, dubbed Trailers win over Teasers or subtitled-only clips.
+ */
+function scoreTrailerCandidate(v) {
+  let score = 0;
+  if (v.type === 'Trailer') score += 100;
+  else if (v.type === 'Teaser') score += 30;
+  else if (v.type === 'Clip') score += 10;
+
+  if (v.official) score += 40;
+
+  const name = v.name || '';
+  if (/\b(official|final|oficial)\b/i.test(name)) score += 15;
+  if (/\b(vose|vost|subtitulad[oa]?|legendado|subbed)\b/i.test(name)) score -= 30;
+  if (/\b(español|castellano|latino|doblado|vf|deutsch|português|dubbed)\b/i.test(name)) score += 25;
+
+  return score;
+}
+
+/**
+ * Resolve a TMDB video's grouping key and YouTube player hl code,
+ * distinguishing Latin American Spanish (es-MX / LatAm) from Spain Spanish (es-ES).
+ */
+function resolveTrailerLang(v) {
+  const iso639 = (v.iso_639_1 || 'en').toLowerCase();
+  if (iso639 === 'es') {
+    const country = (v.iso_3166_1 || '').toUpperCase();
+    const isLatam = LATAM_COUNTRIES.has(country)
+      || /\b(latam|latino|latinoam[eé]rica|doblaje latino|m[eé]xico)\b/i.test(v.name || '');
+    return {
+      lang: isLatam ? 'es-latam' : 'es-es',
+      hl: isLatam ? 'es-419' : 'es',
+    };
+  }
+  return { lang: iso639, hl: iso639 };
+}
+
+/**
+ * Group TMDB YouTube videos by language/region, picking the highest-scoring video per variant.
+ * @param {Object[]} videos - TMDB movie.videos.results array
+ * @returns {Object[]} Ordered array of { lang, hl, label, key, name, type }
+ */
+export function getTrailersByLanguage(videos = []) {
+  const bestByLang = new Map();
+
+  for (const v of videos) {
+    if (!v || v.site !== 'YouTube' || !v.key) continue;
+    if (!['Trailer', 'Teaser', 'Clip'].includes(v.type)) continue;
+
+    const { lang, hl } = resolveTrailerLang(v);
+    const score = scoreTrailerCandidate(v);
+    const existing = bestByLang.get(lang);
+
+    if (!existing || score > existing.score) {
+      bestByLang.set(lang, {
+        lang,
+        hl,
+        label: TRAILER_LANG_LABELS[lang] || `🌐 ${lang.toUpperCase()}`,
+        key: v.key,
+        name: v.name || 'Trailer',
+        type: v.type,
+        score,
+      });
+    }
+  }
+
+  const priorityOrder = ['en', 'es-latam', 'es-es', 'pt', 'fr', 'de', 'it', 'ja', 'ko', 'hi', 'zh'];
+  return Array.from(bestByLang.values()).sort((a, b) => {
+    const idxA = priorityOrder.indexOf(a.lang);
+    const idxB = priorityOrder.indexOf(b.lang);
+    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+    if (idxA !== -1) return -1;
+    if (idxB !== -1) return 1;
+    return a.lang.localeCompare(b.lang);
+  });
+}
+
 /**
  * Fetch full details and render the movie modal.
  * Combines TMDB detailed data + OMDb supplemental ratings + TMDB watch providers.
  */
 export async function openMovieModal(movieId) {
-  // Show loading state
-  openModal(`<div style="padding:80px;text-align:center;color:var(--clr-muted)">Loading…</div>`);
+  // Defer loading indicator briefly so cached opens feel instant with zero flicker
+  let resolved = false;
+  const loaderTimer = setTimeout(() => {
+    if (!resolved) {
+      openModal(`<div style="padding:80px;text-align:center;color:var(--clr-muted)">Loading…</div>`);
+    }
+  }, 80);
 
   try {
-    // Parallel fetch: TMDB details + Watch Providers
+    // Parallel fetch: TMDB details + Watch Providers (cached via TTL)
     const [movie, providersData] = await Promise.all([
       getMovieDetails(movieId),
       getWatchProviders(movieId).catch(() => null),
     ]);
 
-    // OMDb supplemental ratings (using imdb_id from TMDB details)
+    // OMDb supplemental ratings (using imdb_id from TMDB details, cached via TTL)
     const omdb = movie.imdb_id ? await getOmdbRatings(movie.imdb_id).catch(() => null) : null;
+    resolved = true;
+    clearTimeout(loaderTimer);
 
     let activeRegion = getUserRegion();
     const watchProvidersHtml = buildWatchProvidersHtml(providersData, activeRegion);
 
     const year = movie.release_date?.slice(0, 4) || '';
     const cast = (movie.credits?.cast || []).slice(0, 10);
-    const trailer = (movie.videos?.results || []).find(
-      (v) => v.type === 'Trailer' && v.site === 'YouTube'
-    );
+    const trailerOptions = getTrailersByLanguage(movie.videos?.results || []);
+    let activeTrailer = trailerOptions.find((t) => t.lang === 'en') || trailerOptions[0] || null;
     const genres = (movie.genres || []).map((g) => g.name).join(', ');
     const runtime = movie.runtime
       ? `${Math.floor(movie.runtime / 60)}h ${movie.runtime % 60}m`
@@ -427,6 +534,27 @@ export async function openMovieModal(movieId) {
         : ''
       }
       <div class="modal-content">
+        ${activeTrailer ? `
+          <div class="modal-trailer-wrapper" id="modal-trailer-wrapper" hidden>
+            <div class="trailer-header">
+              <span class="trailer-heading" id="trailer-heading">🎬 ${movie.title} — ${activeTrailer.name}</span>
+              <div class="trailer-header-controls">
+                ${trailerOptions.length > 1 ? `
+                  <select id="trailer-lang-select" class="trailer-lang-select" aria-label="Select trailer audio language">
+                    ${trailerOptions.map((t) => `
+                      <option value="${t.lang}" ${t.lang === activeTrailer.lang ? 'selected' : ''}>${t.label}</option>
+                    `).join('')}
+                  </select>
+                ` : ''}
+                <button type="button" class="btn btn-sm btn-ghost" id="trailer-close-top-btn" aria-label="Close trailer and return to details">
+                  ✕ Close Trailer
+                </button>
+              </div>
+            </div>
+            <div class="trailer-iframe-container" id="trailer-iframe-container"></div>
+          </div>
+        ` : ''}
+
         <div class="modal-poster-row">
           <img class="modal-poster" src="${posterUrl(movie.poster_path)}" alt="${movie.title} poster" width="120" />
           <div class="modal-titles">
@@ -470,15 +598,93 @@ export async function openMovieModal(movieId) {
             id="modal-share-wa-btn"
           >💬 Share</button>
 
-          ${trailer
-        ? `<a href="https://www.youtube.com/watch?v=${trailer.key}" target="_blank" rel="noopener" class="btn btn-ghost">▶ Watch Trailer</a>`
-        : ''
-      }
+          ${activeTrailer ? `
+            <button
+              type="button"
+              class="btn btn-outline"
+              id="modal-play-trailer-btn"
+              data-key="${activeTrailer.key}"
+            >▶ Play Trailer</button>
+
+            <a
+              href="https://www.youtube.com/watch?v=${activeTrailer.key}"
+              target="_blank"
+              rel="noopener"
+              class="btn btn-ghost"
+              id="modal-yt-fallback-link"
+              title="Watch directly on YouTube in a new tab"
+            >↗ YouTube</a>
+          ` : ''}
         </div>
       </div>
     `;
 
     openModal(html);
+
+    // In-modal YouTube trailer toggle, language switcher, & cleanup handlers
+    if (activeTrailer) {
+      const playBtn = document.getElementById('modal-play-trailer-btn');
+      const ytFallbackLink = document.getElementById('modal-yt-fallback-link');
+      const closeTopBtn = document.getElementById('trailer-close-top-btn');
+      const trailerWrapper = document.getElementById('modal-trailer-wrapper');
+      const iframeContainer = document.getElementById('trailer-iframe-container');
+      const langSelect = document.getElementById('trailer-lang-select');
+      const trailerHeading = document.getElementById('trailer-heading');
+
+      const loadTrailerIframe = (trailerObj) => {
+        if (!iframeContainer || !trailerObj) return;
+        const safeTitle = `${movie.title} (${trailerObj.label}) Trailer`.replace(/"/g, '&quot;');
+        const hl = encodeURIComponent(trailerObj.hl || trailerObj.lang);
+        iframeContainer.innerHTML = `
+          <iframe
+            src="https://www.youtube.com/embed/${trailerObj.key}?autoplay=1&rel=0&playsinline=1&hl=${hl}"
+            title="${safeTitle}"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerpolicy="strict-origin-when-cross-origin"
+            allowfullscreen
+          ></iframe>
+        `;
+      };
+
+      const stopTrailer = () => {
+        if (!trailerWrapper) return;
+        trailerWrapper.setAttribute('hidden', '');
+        if (iframeContainer) iframeContainer.innerHTML = '';
+        if (playBtn) playBtn.textContent = '▶ Play Trailer';
+      };
+
+      const startTrailer = () => {
+        if (!trailerWrapper || !iframeContainer || !activeTrailer) return;
+        const isOpen = !trailerWrapper.hasAttribute('hidden');
+
+        if (isOpen) {
+          stopTrailer();
+        } else {
+          trailerWrapper.removeAttribute('hidden');
+          loadTrailerIframe(activeTrailer);
+          if (playBtn) playBtn.textContent = '✕ Close Trailer';
+          trailerWrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      };
+
+      playBtn?.addEventListener('click', startTrailer);
+      closeTopBtn?.addEventListener('click', stopTrailer);
+
+      langSelect?.addEventListener('change', (e) => {
+        const chosen = trailerOptions.find((t) => t.lang === e.target.value);
+        if (!chosen) return;
+        activeTrailer = chosen;
+
+        if (playBtn) playBtn.dataset.key = chosen.key;
+        if (ytFallbackLink) ytFallbackLink.href = `https://www.youtube.com/watch?v=${chosen.key}`;
+        if (trailerHeading) trailerHeading.textContent = `🎬 ${movie.title} — ${chosen.name}`;
+
+        // Reload iframe immediately with the new language's trailer
+        if (trailerWrapper && !trailerWrapper.hasAttribute('hidden')) {
+          loadTrailerIframe(chosen);
+        }
+      });
+    }
 
     // Watch providers region changer
     document.getElementById('provider-region-select')?.addEventListener('change', (e) => {
@@ -578,6 +784,8 @@ ${overview ? `\n📝 ${overview}\n` : ''}
     });
 
   } catch (err) {
+    resolved = true;
+    clearTimeout(loaderTimer);
     openModal(`<div style="padding:80px;text-align:center;color:#ff4757">
       Failed to load film details.<br/><small>${err.message}</small>
     </div>`);
