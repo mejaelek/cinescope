@@ -20,3 +20,11 @@ test("Watchlist count", async ({ page }) => {
 
   await expect(page.locator("#stat-total")).toHaveText("1");
 });
+
+test("Remove from Watchlist", async ({ page }) => {
+  await page.goto("https://mejaelek.github.io/cinescope/watchlist");
+
+  await page.getByRole("button", { name: "Remove from Watchlist" }).click();
+
+  await expect(page.locator("#stat-total")).toHaveText("0");
+});
