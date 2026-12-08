@@ -10,7 +10,7 @@ CineScope is a fully responsive film discovery web application built with vanill
 - **Live app:** [https://mejaelek.github.io/cinescope/](https://mejaelek.github.io/cinescope/)
 - **Test deployment (Netlify):** [https://cinescope-test.netlify.app](https://cinescope-test.netlify.app)
 - **Source code:** [https://github.com/mejaelek/cinescope](https://github.com/mejaelek/cinescope)
-- **Demo and code walkthrough video:**
+- **Demo and code walkthrough video:** [https://youtu.be/E_PunuZad_0]
 
 ## Software Purpose
 
@@ -20,11 +20,11 @@ CineScope was built to deepen our skills in developing and debugging HTML, CSS, 
 
 ### Pages
 
-| Page             | What it does                                                                                                               |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Page             | What it does                                                                                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `index.html`     | Home / Discover: hero banner, personalized recommendations, trending films, Movie Night Picker roulette, genre filter, sort, film strip, load more, film facts |
-| `watchlist.html` | Personal watchlist: saved films, statistics, Movie Night Picker roulette, sorting, remove and clear controls, sharing |
-| `search.html`    | Search: live debounced search, recent searches, full results grid                                                          |
+| `watchlist.html` | Personal watchlist: saved films, statistics, Movie Night Picker roulette, sorting, remove and clear controls, sharing                                          |
+| `search.html`    | Search: live debounced search, recent searches, full results grid                                                                                              |
 
 ### Highlights
 
@@ -47,12 +47,12 @@ CineScope was built to deepen our skills in developing and debugging HTML, CSS, 
 
 ### Team Contributions
 
-| Team member | Contributions |
-| ----------- | ------------- |
-| Kamohelo G. Mejaele | Original application (home, search, watchlist, film detail modal), code structure and documentation, search filters and sorting, watchlist enhancements, accessibility and responsive polish |
-| Fernando Caballero | Watchlist-based recommendations, Where to Watch streaming badges, Movie Night Picker (Roulette Mode), in-modal YouTube trailer toggle with multi-language/Latin Spanish switcher, two-layer API TTL cache, WhatsApp share, Google Drive integration, Netlify test deployment |
-| Kyle Bowser | Playwright automated testing framework and tests |
-| Pius Mukisa | Team contributions, including the Team Favorite Quotes section |
+| Team member         | Contributions                                                                                                                                                                                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kamohelo G. Mejaele | Original application (home, search, watchlist, film detail modal), code structure and documentation, search filters and sorting, watchlist enhancements, accessibility and responsive polish                                                                                 |
+| Fernando Caballero  | Watchlist-based recommendations, Where to Watch streaming badges, Movie Night Picker (Roulette Mode), in-modal YouTube trailer toggle with multi-language/Latin Spanish switcher, two-layer API TTL cache, WhatsApp share, Google Drive integration, Netlify test deployment |
+| Kyle Bowser         | Playwright automated testing framework and tests                                                                                                                                                                                                                             |
+| Pius Mukisa         | Team contributions, including the Team Favorite Quotes section                                                                                                                                                                                                               |
 
 ## Technologies Used
 
